@@ -8,13 +8,17 @@ public sealed class WorkspaceState
 {
     private readonly IDatabaseProvider _provider;
     private readonly IConnectionProfileStore _store;
+    private readonly SessionStore _sessions;
+    private bool _restoring;
 
-    public WorkspaceState(IDatabaseProvider provider, IConnectionProfileStore store)
+    public WorkspaceState(IDatabaseProvider provider, IConnectionProfileStore store, SessionStore sessions)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(sessions);
         _provider = provider;
         _store = store;
+        _sessions = sessions;
     }
 
     public List<ServerConnection> Connections { get; } = [];
@@ -62,14 +66,105 @@ public sealed class WorkspaceState
         }
 
         ActiveTabId = id;
+        SaveSession();
         Notify();
     }
 
     public async Task InitializeAsync()
     {
         SavedProfiles = (await _store.LoadAllAsync(CancellationToken.None)).ToList();
+        await RestoreSessionAsync();
         Notify();
     }
+
+    private async Task RestoreSessionAsync()
+    {
+        var session = _sessions.Load();
+        if (session is null || (session.Tabs.Count == 0 && session.Connections.Count == 0))
+        {
+            return;
+        }
+
+        _restoring = true;
+        try
+        {
+            var idByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in session.Connections.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var profile = SavedProfiles.FirstOrDefault(
+                    p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (profile is null)
+                {
+                    continue;
+                }
+
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var server = await OpenServerAsync(profile, cts.Token);
+                if (server is not null)
+                {
+                    idByName[name] = server.Id;
+                }
+            }
+
+            string? activeId = null;
+            foreach (var saved in session.Tabs)
+            {
+                var connectionId = saved.ConnectionName is { } name && idByName.TryGetValue(name, out var id)
+                    ? id
+                    : null;
+
+                var tab = new QueryTab
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    ConnectionId = connectionId,
+                    Database = saved.Database,
+                    Title = saved.Title,
+                    FilePath = saved.FilePath,
+                    Sql = saved.Sql,
+                    Dirty = false,
+                };
+
+                Tabs.Add(tab);
+                if (saved.Active)
+                {
+                    activeId = tab.Id;
+                }
+            }
+
+            if (Tabs.Count > 0)
+            {
+                ActiveTabId = activeId ?? Tabs[0].Id;
+            }
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private void SaveSession()
+    {
+        if (_restoring)
+        {
+            return;
+        }
+
+        var tabs = Tabs.Select(t => new SessionTab(
+            t.Title,
+            ConnectionFor(t)?.Name,
+            t.Database,
+            t.FilePath,
+            t.Sql,
+            t.Id == ActiveTabId)).ToList();
+
+        var connections = Connections.Select(c => c.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        _sessions.Save(new WorkspaceSession(connections, tabs));
+    }
+
+    public void PersistSession() => SaveSession();
 
     public void SetActiveConnection(string id)
     {
@@ -88,10 +183,34 @@ public sealed class WorkspaceState
 
     public async Task<bool> ConnectAsync(ConnectionProfile profile)
     {
+        var server = await OpenServerAsync(profile, CancellationToken.None);
+        if (server is null)
+        {
+            Notify();
+            return false;
+        }
+
+        if (Tabs.Count == 0)
+        {
+            AddTab(server.Id);
+        }
+        else if (ActiveTab is { ConnectionId: null } tab)
+        {
+            tab.ConnectionId = server.Id;
+            tab.Database = server.DefaultNamespace;
+        }
+
+        SaveSession();
+        Notify();
+        return true;
+    }
+
+    private async Task<ServerConnection?> OpenServerAsync(ConnectionProfile profile, CancellationToken ct)
+    {
         LastError = null;
         try
         {
-            var connection = await _provider.ConnectAsync(profile, CancellationToken.None);
+            var connection = await _provider.ConnectAsync(profile, ct);
             profile.Settings.TryGetValue("database", out var database);
             var server = new ServerConnection
             {
@@ -99,30 +218,17 @@ public sealed class WorkspaceState
                 Name = profile.Name,
                 Connection = connection,
                 DefaultNamespace = string.IsNullOrWhiteSpace(database) ? null : database,
-                Roots = await connection.ObjectExplorer.GetRootsAsync(CancellationToken.None),
+                Roots = await connection.ObjectExplorer.GetRootsAsync(ct),
             };
 
             Connections.Add(server);
             ActiveConnectionId = server.Id;
-
-            if (Tabs.Count == 0)
-            {
-                AddTab(server.Id);
-            }
-            else if (ActiveTab is { ConnectionId: null } tab)
-            {
-                tab.ConnectionId = server.Id;
-                tab.Database = server.DefaultNamespace;
-            }
-
-            Notify();
-            return true;
+            return server;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
-            Notify();
-            return false;
+            return null;
         }
     }
 
@@ -227,6 +333,7 @@ public sealed class WorkspaceState
             ActiveConnectionId = Connections.FirstOrDefault()?.Id;
         }
 
+        SaveSession();
         Notify();
     }
 
@@ -243,6 +350,7 @@ public sealed class WorkspaceState
 
         Tabs.Add(tab);
         ActiveTabId = tab.Id;
+        SaveSession();
         Notify();
         return tab;
     }
@@ -263,6 +371,7 @@ public sealed class WorkspaceState
 
         Tabs.Add(tab);
         ActiveTabId = tab.Id;
+        SaveSession();
         Notify();
         return tab;
     }
@@ -282,6 +391,7 @@ public sealed class WorkspaceState
 
         Tabs.Add(tab);
         ActiveTabId = tab.Id;
+        SaveSession();
         Notify();
         return tab;
     }
@@ -301,6 +411,7 @@ public sealed class WorkspaceState
             ActiveTabId = Tabs.LastOrDefault()?.Id;
         }
 
+        SaveSession();
         Notify();
     }
 
@@ -321,6 +432,7 @@ public sealed class WorkspaceState
             ActiveTabId = Tabs.LastOrDefault()?.Id;
         }
 
+        SaveSession();
         Notify();
     }
 

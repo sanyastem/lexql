@@ -82,7 +82,7 @@ html, body {
 }
 
 #app {
-    height: 100vh;
+    height: 100%;
 }
 
 ::-webkit-scrollbar {
@@ -117,7 +117,7 @@ input, select, button, textarea {
 .app-shell {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
     overflow: hidden;
     background: var(--bg);
 }
@@ -327,6 +327,7 @@ input, select, button, textarea {
     border-right: 1px solid var(--border);
     padding: 0.5rem;
     overflow: auto;
+    scrollbar-gutter: stable;
 }
 
 .sidebar-header {

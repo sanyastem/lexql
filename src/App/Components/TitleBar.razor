@@ -88,10 +88,10 @@
     }
 
     [JSInvokable]
-    public int[] GetWindowPosition() => Window.GetPosition();
+    public void BeginWindowDrag() => Window.BeginDrag();
 
     [JSInvokable]
-    public void MoveWindow(int x, int y) => Window.MoveTo(x, y);
+    public void EndWindowDrag() => Window.EndDrag();
 
     private async Task ToggleThemeAsync()
     {

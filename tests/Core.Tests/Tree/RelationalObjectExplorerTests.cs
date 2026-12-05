@@ -35,7 +35,7 @@ public class RelationalObjectExplorerTests
 
         var folders = await ChildrenOf(ns);
 
-        Assert.Equal(["Tables", "Views", "Routines"], folders.Select(f => f.Name));
+        Assert.Equal(["Tables", "Views", "Procedures", "Functions", "Triggers"], folders.Select(f => f.Name));
         Assert.All(folders, f => Assert.Equal(DatabaseObjectKind.Other, f.Kind));
     }
 
@@ -53,7 +53,7 @@ public class RelationalObjectExplorerTests
     }
 
     [Fact]
-    public async Task GetChildren_OfViewsAndRoutinesFolders()
+    public async Task GetChildren_SplitsViewsProceduresFunctionsTriggers()
     {
         _schemaReader.LoadAsync("shop", Arg.Any<CancellationToken>())
             .Returns(new RelationalSchema(
@@ -61,16 +61,24 @@ public class RelationalObjectExplorerTests
                 [],
                 [new ViewInfo("v_active", "select 1")],
                 [new RoutineInfo("do_it", RoutineKind.Procedure, "BEGIN END"),
+                 new RoutineInfo("get_total", RoutineKind.Function, "RETURN 1"),
                  new RoutineInfo("trg", RoutineKind.Trigger, "x")]));
         var folders = await ChildrenOf((await Roots(["shop"]))[0]);
 
         var views = await ChildrenOf(folders[1]);
-        var routines = await ChildrenOf(folders[2]);
+        var procedures = await ChildrenOf(folders[2]);
+        var functions = await ChildrenOf(folders[3]);
+        var triggers = await ChildrenOf(folders[4]);
 
         Assert.Equal("v_active", Assert.Single(views).Name);
         Assert.Equal(DatabaseObjectKind.View, views[0].Kind);
-        Assert.Equal(DatabaseObjectKind.Routine, routines.Single(r => r.Name == "do_it").Kind);
-        Assert.Equal(DatabaseObjectKind.Trigger, routines.Single(r => r.Name == "trg").Kind);
+        Assert.Equal("do_it", Assert.Single(procedures).Name);
+        Assert.Equal("procedure", procedures[0].Subtype);
+        Assert.Equal("get_total", Assert.Single(functions).Name);
+        Assert.Equal("function", functions[0].Subtype);
+        Assert.Equal("trg", Assert.Single(triggers).Name);
+        Assert.Equal(DatabaseObjectKind.Trigger, triggers[0].Kind);
+        Assert.Equal("trigger", triggers[0].Subtype);
     }
 
     [Fact]

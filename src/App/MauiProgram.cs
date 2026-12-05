@@ -39,6 +39,7 @@ public static class MauiProgram
 			var path = Path.Combine(FileSystem.AppDataDirectory, "connections.json");
 			return new JsonConnectionProfileStore(path, secretKeys, sp.GetRequiredService<ISecretProtector>());
 		});
+		builder.Services.AddSingleton<SessionStore>();
 		builder.Services.AddSingleton<WorkspaceState>();
 		builder.Services.AddSingleton<LocalizationService>();
 		builder.Services.AddSingleton<ThemeState>();
@@ -94,6 +95,7 @@ public static class MauiProgram
 		{
 			var native = handler.PlatformView;
 			ApplyFrameless(native, "mapper");
+			WindowLayoutStore.Track(native);
 			var hooked = false;
 			native.Activated += (_, _) =>
 			{

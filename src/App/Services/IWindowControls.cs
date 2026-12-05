@@ -10,9 +10,9 @@ public interface IWindowControls
 
     void Close();
 
-    int[] GetPosition();
+    void BeginDrag();
 
-    void MoveTo(int x, int y);
+    void EndDrag();
 }
 
 public sealed class NoopWindowControls : IWindowControls
@@ -31,9 +31,11 @@ public sealed class NoopWindowControls : IWindowControls
     {
     }
 
-    public int[] GetPosition() => [0, 0];
+    public void BeginDrag()
+    {
+    }
 
-    public void MoveTo(int x, int y)
+    public void EndDrag()
     {
     }
 }

@@ -660,6 +660,7 @@
         if (_editor is not null && Workspace.ActiveTab is { } tab)
         {
             tab.Sql = await _editor.GetValueAsync();
+            Workspace.PersistSession();
         }
     }
 

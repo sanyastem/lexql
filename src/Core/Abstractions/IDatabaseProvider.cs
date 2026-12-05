@@ -117,7 +117,8 @@ public sealed record DatabaseObjectNode(
     string Id,
     string Name,
     DatabaseObjectKind Kind,
-    bool HasChildren);
+    bool HasChildren,
+    string? Subtype = null); // provider-defined UX hint for icon/grouping, e.g. "procedure"
 
 public enum DatabaseObjectKind
 {

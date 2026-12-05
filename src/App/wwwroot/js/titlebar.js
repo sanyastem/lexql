@@ -1,17 +1,16 @@
 let dotnet = null;
+let armed = false;
 let dragging = false;
-let startScreenX = 0;
-let startScreenY = 0;
-let winX = 0;
-let winY = 0;
-let captureZone = null;
-let capturePointer = 0;
+let startX = 0;
+let startY = 0;
+const threshold = 5;
 
 export function init(dotnetRef) {
     dotnet = dotnetRef;
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("pointermove", onPointerMove, true);
     document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerUp, true);
 }
 
 function dragZone(target) {
@@ -26,45 +25,32 @@ function dragZone(target) {
     return target.closest(".titlebar");
 }
 
-async function onPointerDown(e) {
-    const zone = dragZone(e.target);
-    if (e.button !== 0 || !zone) {
+function onPointerDown(e) {
+    if (e.button !== 0 || !dragZone(e.target)) {
         return;
     }
 
-    startScreenX = e.screenX;
-    startScreenY = e.screenY;
-    const pos = await dotnet.invokeMethodAsync("GetWindowPosition");
-    winX = pos[0];
-    winY = pos[1];
-    dragging = true;
-    captureZone = zone;
-    capturePointer = e.pointerId;
-    try {
-        zone.setPointerCapture(e.pointerId);
-    } catch (err) {
-    }
+    armed = true;
+    startX = e.screenX;
+    startY = e.screenY;
 }
 
 function onPointerMove(e) {
-    if (!dragging) {
+    if (!armed || dragging) {
         return;
     }
 
-    const dpr = window.devicePixelRatio || 1;
-    const x = Math.round(winX + (e.screenX - startScreenX) * dpr);
-    const y = Math.round(winY + (e.screenY - startScreenY) * dpr);
-    dotnet.invokeMethodAsync("MoveWindow", x, y);
+    if (Math.abs(e.screenX - startX) + Math.abs(e.screenY - startY) >= threshold) {
+        dragging = true;
+        dotnet.invokeMethodAsync("BeginWindowDrag");
+    }
 }
 
 function onPointerUp() {
-    dragging = false;
-    if (captureZone) {
-        try {
-            captureZone.releasePointerCapture(capturePointer);
-        } catch (err) {
-        }
-
-        captureZone = null;
+    if (dragging) {
+        dotnet.invokeMethodAsync("EndWindowDrag");
     }
+
+    armed = false;
+    dragging = false;
 }

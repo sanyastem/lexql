@@ -44,7 +44,7 @@
     private bool _loading;
     private IReadOnlyList<DatabaseObjectNode>? _children;
 
-    private string IconName => Node.Kind switch
+    private string IconName => Node.Subtype ?? Node.Kind switch
     {
         DatabaseObjectKind.Namespace => "namespace",
         DatabaseObjectKind.Container => "container",
